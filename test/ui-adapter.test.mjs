@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBrowserAdapter, CHAT_URL, browserLimitations } from '../src/client/browser-adapter.mjs';
+import { createBrowserAdapter, CHAT_URL } from '../src/client/browser-adapter.mjs';
 class Guest extends EventTarget {
   attrs = {}; loads = []; removed = false;
   setAttribute(key, value) { this.attrs[key] = value; }

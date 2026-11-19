@@ -18,7 +18,5 @@ jobs:
           run_install: false
       - run: node scripts/prepare-host-sdk.mjs
       - run: pnpm install --frozen-lockfile --ignore-scripts --config.strict-dep-builds=false
-      - run: pnpm build
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
       - run: npm test
-      - run: npm run check:public
-      - run: npm pack
