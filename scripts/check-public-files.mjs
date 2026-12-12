@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -56,23 +56,67 @@ for (const entry of git(['ls-files', '--stage', '-z']).split('\0').filter(Boolea
 // Audit this publication and existing public refs; retained local adaptation
 // branches are not implicitly published by pushing main and the release tag.
 const commits = git(['rev-list', 'HEAD', '--tags', '--remotes=origin']).trim().split('\n').filter(Boolean);
-for (const commit of commits) {
-  checkBytes(Buffer.from(git(['cat-file', 'commit', commit])), `Commit ${commit}`);
-  for (const entry of git(['ls-tree', '-r', '-z', commit]).split('\0').filter(Boolean)) {
-    const match = entry.match(/^(\d+) (\w+) ([a-f0-9]+)\t([\s\S]+)$/);
-    if (!match) throw Error(`Malformed Git tree entry in ${commit}`);
-    const [, mode, type, oid, path] = match;
-    checkPath(path, `History ${commit}`);
-    if (type !== 'blob' || !['100644', '100755'].includes(mode)) throw Error(`History ${commit}: non-file public entry ${path}`);
-    objects.set(oid, path);
+// Shared by scripts/sync-docs-kit.mjs in oh-my-dsh.
+function auditHistory(root, commits, objects, checkPath, checkBytes) {
+  const max = 128 * 1024 * 1024;
+  const git = (args, lines = [], encoding = 'utf8') => execFileSync('git', args, {
+    cwd: root, input: lines.length ? lines.join('\n') + '\n' : '', encoding, maxBuffer: max + 1024,
+  });
+  // For a complete ancestry every path and mode was introduced by a root
+  // or a change against a parent. Check names BEFORE deduplicating blobs.
+  // Include all parents of merges and additions under new names.
+  const changes = git(['diff-tree', '--stdin', '--root', '-m', '-r', '--no-renames', '--no-abbrev',
+    '--no-ext-diff', '--raw', '--diff-filter=AMT', '-z'], commits).split('\0');
+  if (changes.pop() !== '') throw Error('Incomplete Git history');
+  const payloads = new Map(commits.map(id => [id, ['commit', 'Commit ' + id]]));
+  let revision;
+  for (let i = 0; i < changes.length; i++) {
+    if (payloads.has(changes[i])) { revision = changes[i]; continue; }
+    const entry = /^:\d+ (\d+) [a-f0-9]+ ([a-f0-9]+) [AMT]$/.exec(changes[i]);
+    const path = changes[++i];
+    if (!revision || !entry || !path) throw Error('Malformed Git change in ' + revision);
+    checkPath(path, 'History ' + revision);
+    if (entry[1] !== '100644' && entry[1] !== '100755') throw Error('History ' + revision + ': non-file public entry ' + path);
+    objects.set(entry[2], path);
+  }
+  for (const [oid, path] of objects) payloads.set(oid, ['blob', 'Historical file ' + path]);
+  const tags = git(['for-each-ref', '--format=%(objectname) %(objecttype) %(refname)', 'refs/tags']).trim().split('\n').filter(Boolean);
+  for (const line of tags) {
+    const [id, type, ref] = line.split(' ');
+    if (type === 'commit') continue;
+    if (type !== 'tag') throw Error('Only commit tags may be published: ' + ref);
+    payloads.set(id, ['tag', 'Tag ' + ref]);
+  }
+  const ids = [...payloads.keys()];
+  const peeled = tags.filter(line => line.includes(' tag ')).map(line => line.split(' ')[0] + '^{}');
+  const info = git(['cat-file', '--batch-check'], [...ids, ...peeled]).trimEnd().split('\n');
+  for (const line of info.slice(ids.length)) if (!/^[a-f0-9]+ commit \d+$/.test(line)) throw Error('Only commit tags may be published');
+  if (info.length !== ids.length + peeled.length && ids.length + peeled.length) throw Error('Incomplete Git inventory');
+  // Bound the buffer by decoded size, not by the number of objects. Verify
+  // the framing as binary data so embedded NULs and newlines remain intact.
+  for (let i = 0; i < ids.length;) {
+    const begin = i;
+    let total = 0;
+    while (i < ids.length) {
+      const [id, type, size] = info[i].split(' ');
+      if (id !== ids[i] || type !== payloads.get(id)[0] || !/^\d+$/.test(size) || Number(size) > max) throw Error('Invalid Git object ' + ids[i]);
+      const length = info[i].length + 2 + Number(size);
+      if (total && total + length > 32 * 1024 * 1024) break;
+      total += length;
+      i++;
+    }
+    const data = git(['cat-file', '--batch'], ids.slice(begin, i), null);
+    if (data.length !== total) throw Error('Incomplete Git batch');
+    let offset = 0;
+    for (let j = begin; j < i; j++) {
+      const start = offset + info[j].length + 1, end = start + Number(info[j].split(' ')[2]);
+      if (data.toString('ascii', offset, start) !== info[j] + '\n' || data[end] !== 10) throw Error('Invalid Git batch framing');
+      checkBytes(data.subarray(start, end), payloads.get(ids[j])[1]);
+      offset = end + 1;
+    }
   }
 }
-for (const ref of git(['for-each-ref', '--format=%(refname)', 'refs/tags']).trim().split('\n').filter(Boolean)) {
-  const type = git(['cat-file', '-t', ref]).trim();
-  if (type === 'tag') checkBytes(Buffer.from(git(['cat-file', 'tag', ref])), `Tag ${ref}`);
-  if (git(['cat-file', '-t', `${ref}^{}`]).trim() !== 'commit') throw Error(`Only commit tags may be published: ${ref}`);
-}
-for (const [oid, path] of objects) checkBytes(execFileSync('git', ['cat-file', 'blob', oid], { cwd: root, maxBuffer: 128 * 1024 * 1024 }), `Historical file ${path}`);
+auditHistory(root, commits, objects, checkPath, checkBytes);
 
 // Inspect the actual compressed archive, independently of npm's file-list report.
 // No extraction means a malformed archive cannot write outside the temporary dir.
@@ -105,10 +149,11 @@ function inspectTar(compressed) {
 
 const temporary = await mkdtemp(join(tmpdir(), 'dsh-deepseek-workbench-public-'));
 try {
-  const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 }));
-  if (packed.length !== 1) throw Error('Expected exactly one npm archive');
+  const report = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 }));
+  const packed = typeof report?.filename === 'string' ? [report] : Object.values(report ?? {});
+  if (packed.length !== 1 || !Array.isArray(packed[0]?.files)) throw Error('Expected exactly one npm archive');
   const archive = resolve(temporary, packed[0].filename);
-  if (!archive.startsWith(temporary + '/')) throw Error('Unexpected npm archive path');
+  if (dirname(archive) !== resolve(temporary)) throw Error('Unexpected npm archive path');
   const bytes = await readFile(archive), files = inspectTar(bytes);
   for (const file of packed[0].files) if (files.get(file.path)?.size !== file.size) throw Error(`npm tar inventory mismatch: ${file.path}`);
   if (packed[0].files.length !== files.size) throw Error('npm tar inventory count mismatch');

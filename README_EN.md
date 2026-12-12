@@ -2,6 +2,8 @@
 
 <h1 align="center">DeepSeek Workbench</h1>
 
+> **The local development build targets DSH 0.3.0 Alpha 1.**  The release links and requirements below describe the previous public build.
+
 <p align="center"><strong>Use DeepSeek web chat inside DSH, and turn a chat into a DSH conversation when you want to keep working on it.</strong><br>A DeepSeek Harness plugin</p>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>

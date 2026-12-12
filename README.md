@@ -2,6 +2,8 @@
 
 <h1 align="center">DeepSeek Workbench</h1>
 
+> **本地开发版支持 DSH 0.3.0 Alpha 1。** 下方发布链接和版本要求对应此前的公开版本。
+
 <p align="center"><strong>在 DSH 里直接用 DeepSeek 网页聊天，聊到一半可以转成 DSH 会话接着做。</strong><br>DeepSeek Harness 插件</p>
 
 <p align="center"><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
