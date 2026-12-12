@@ -2,7 +2,11 @@
 
 [English](README_EN.md) · [兼容与能力说明](../docs/desktop-host.md)
 
-已适配 DSH **0.3.0-rc.1、rc.4、rc.5**（Cordis 4.1.0、Schemastery 3.19.0）和 **0.2.1-rc.2**（Cordis 4.0.5、Schemastery 3.18.5）的官方源码。
+以下为旧版独立源码适配记录，与 DSH 0.3.0 RC1 插件包分开发行。
+
+<!-- history -->
+已适配 DSH **0.2.2-rc.3、rc.4、rc.5**（Cordis 4.1.0、Schemastery 3.19.0）和 **0.2.1-rc.2**（Cordis 4.0.5、Schemastery 3.18.5）的官方源码。
+<!-- /history -->
 
 标准 DSH 已能内嵌网页和读取页面。这份适配再加上：DeepSeek 专用、跨重启保留的登录 profile，核对来源和重定向的下载，官网资源策略，API Keys 平台页，以及告诉插件这些能力已就绪的声明。其他侧栏网页的行为不变。
 

@@ -83,18 +83,5 @@
       "language": "zh"
     }
   ],
-  "allow": [
-    {
-      "path": "desktop/README.md",
-      "rule": "version",
-      "text": "0.2.1-rc.2",
-      "reason": "The desktop adapter script only accepts DSH 0.2.1-rc.2 source."
-    },
-    {
-      "path": "desktop/README_EN.md",
-      "rule": "version",
-      "text": "0.2.1-rc.2",
-      "reason": "The desktop adapter script only accepts DSH 0.2.1-rc.2 source."
-    }
-  ]
+  "allow": []
 }
